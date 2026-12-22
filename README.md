@@ -22,7 +22,8 @@ rsv-rescue writes a new index using a healthy clip from the same camera as a mod
 2. **Copy the damaged file** to a computer and work on the copy.
 3. **Find a healthy reference clip** from the same camera, with the same codec, resolution, frame
    rate, bit depth and audio settings. If you have none, record a few seconds now with those settings,
-   **on a different card**.
+   **on a different card**. A clip from the same session is best: see
+   [Choosing the reference](#choosing-the-reference).
 4. **Check your free space.** The rescued file is about as big as the damaged one.
 
 ## Use
@@ -53,6 +54,17 @@ ffmpeg -v error -i rescued.MP4 -map 0:v -map '0:a?' -f null -
 
 **Watch the result before you delete anything or format the card.**
 
+## Choosing the reference
+
+The camera can switch between several groups of decoder settings while it records, and a healthy clip may
+list only some of them. If the reference lacks one, the frames that need it will not play, even though
+their data is intact.
+
+`repair` checks this before writing. If something is missing, it stops and tells you which part of the
+video is affected. Try other healthy clips, starting with those recorded just before or after the damaged
+one. Use `--dry-run` to compare clips without writing anything. If no clip works,
+`--allow-missing-settings` rescues the rest.
+
 ## Did you lose the last few seconds?
 
 The camera writes in blocks, so the end of the 4K file may never have reached the card. If you recorded
@@ -72,7 +84,7 @@ This short ending has proxy quality and is re-encoded. In one of our files it sa
 
 | Material | Result |
 | --- | --- |
-| Sony A7S III, 4K 23.976p, HEVC 4:2:2 10-bit, 2-channel LPCM | Two real recordings rescued (18:17 and 8:14) |
+| Sony A7S III, 4K 23.976p, HEVC 4:2:2 10-bit, 2-channel LPCM | Three real recordings rescued (38:35, 18:17 and 8:14) |
 | Sony A7S III proxies, 1080p HEVC 10-bit, AAC audio | Two real recordings rescued; see the AAC note below |
 | H.264 (XAVC S) | Synthetic tests only |
 | Other cameras, frame rates and channel counts | Not tested |
@@ -98,6 +110,7 @@ Reports about other cameras are welcome.
 | --- | --- |
 | `no Sony rtmd packets found` | The file is of another type, or its beginning is damaged |
 | `no complete video frames found` | Use a reference recorded with exactly the same settings |
+| `frames need decoder settings (PPS …)` | Use another healthy clip; see [Choosing the reference](#choosing-the-reference) |
 | Green, grey or broken picture | The reference does not match; try another clip |
 | `metadata packets are … bytes here and … in the reference` | This can be harmless. Do the 10-second test |
 | `not enough space` | Use `-o` to write to another drive |

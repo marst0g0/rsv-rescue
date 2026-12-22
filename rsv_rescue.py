@@ -77,6 +77,83 @@ def runs(values):
     return [tuple(r) for r in out]
 
 
+# ---------------------------------------------------------- decoder settings
+
+def read_ue(bits, at):
+    """Read an Exp-Golomb number from a string of bits: (value, next position)."""
+    zeros = 0
+    while at + zeros < len(bits) and bits[at + zeros] == "0":
+        zeros += 1
+    stop = at + 2 * zeros + 1
+    if stop > len(bits):
+        return None, stop
+    return int(bits[at + zeros:stop], 2) - 1, stop
+
+
+def to_bits(data):
+    return "".join(f"{b:08b}" for b in data)
+
+
+def available_settings(stsd, hevc):
+    """Ids of the picture parameter sets (PPS) in the sample description, or None."""
+    at = stsd.find(b"hvcC" if hevc else b"avcC") + 4
+    if at < 4:
+        return None
+    ids = set()
+
+    def sets(at, count, wanted):
+        for _ in range(count):
+            size = int.from_bytes(stsd[at:at + 2], "big")
+            if wanted:
+                skip = 4 if hevc else 3
+                ids.add(read_ue(to_bits(stsd[at + skip:at + skip + 6]), 0)[0])
+            at += 2 + size
+        return at
+
+    if hevc:
+        arrays, at = stsd[at + 22], at + 23
+        for _ in range(arrays):
+            at = sets(at + 3, int.from_bytes(stsd[at + 1:at + 3], "big"), stsd[at] & 63 == 34)
+    else:
+        at = sets(at + 6, stsd[at + 5] & 31, False)
+        sets(at + 1, stsd[at], True)
+    return ids
+
+
+def used_setting(buf, at, hevc):
+    """Id of the PPS that the slice NAL unit at `at` needs."""
+    if hevc:
+        irap = 16 <= (buf[at + 4] >> 1 & 63) <= 23
+        return read_ue(to_bits(buf[at + 6:at + 14]), 2 if irap else 1)[0]
+    bits, pos = to_bits(buf[at + 5:at + 21]), 0
+    for _ in range(3):  # first macroblock, slice type, PPS id
+        value, pos = read_ue(bits, pos)
+    return value
+
+
+def missing_settings(used, available):
+    """Return [first frame, last frame] ranges that cannot be decoded."""
+    out = []
+    for i, setting in enumerate(used if available is not None else ()):
+        if setting not in available:
+            if out and i - out[-1][1] <= 48:
+                out[-1][1] = i
+            else:
+                out.append([i, i])
+    return out
+
+
+def describe_missing(used, available, seconds_per_frame):
+    ranges = missing_settings(used, available)
+    count = sum(s not in available for s in used) if ranges else 0
+    if not count:
+        return None
+    where = ", ".join(f"{clock(a * seconds_per_frame)} to {clock((b + 1) * seconds_per_frame)}"
+                      for a, b in ranges[:8]) + (", ..." if len(ranges) > 8 else "")
+    return (f"{count:,} frames need decoder settings (PPS {sorted(set(used) - available)}) that the "
+            f"reference does not have, and will not play: {where}")
+
+
 # ---------------------------------------------------------- healthy reference
 
 class Track:
@@ -174,6 +251,7 @@ class Reference:
                 raise RescueError("the reference does not use constant audio blocks")
         if not self.rtmd.fixed_size:
             raise RescueError("the reference has variable-size rtmd packets")
+        self.settings = available_settings(self.video.stsd, self.hevc)
         g, v = self.gop, self.video
         if v.ctts and any(x != v.ctts[i % g] for i, x in enumerate(v.ctts[:v.count // g * g])):
             raise RescueError("the reference has an irregular frame order; use another clip")
@@ -256,7 +334,7 @@ class AacModel:
 
 # --------------------------------------------------------------- damaged file
 
-Scan = namedtuple("Scan", "start end rtmd_size frames groups partial audio reason lost_audio")
+Scan = namedtuple("Scan", "start end rtmd_size frames groups partial audio reason lost_audio settings")
 
 
 def rtmd_date(buf, at, size):
@@ -297,10 +375,11 @@ def nal_kind(hevc, b0, b1):
 def walk_video(buf, at, count, hevc):
     """Read up to `count` frames.
 
-    Returns (frame starts, ends): `ends` lists possible ends of the last frame
-    as (offset, slices in it), because audio can look like a NAL unit.
+    Returns (frame starts, ends, settings): `ends` lists possible ends of the last
+    frame as (offset, slices in it), because audio can look like a NAL unit.
+    `settings` holds the PPS id that each frame needs.
     """
-    starts, ends, slices, limit = [], [], 0, len(buf)
+    starts, ends, settings, slices, limit = [], [], [], 0, len(buf)
     while at + 6 <= limit:
         size = int.from_bytes(buf[at:at + 4], "big")
         kind = nal_kind(hevc, buf[at + 4], buf[at + 5])
@@ -313,18 +392,20 @@ def walk_video(buf, at, count, hevc):
             ends, slices = [], 0
         elif not starts:
             break
+        elif kind == "picture" and len(settings) < len(starts):
+            settings.append(used_setting(buf, at, hevc))
         at += 4 + size
         slices += kind == "picture"
         if slices:
             ends.append((at, slices))
-    return starts, ends
+    return starts, ends, settings
 
 
 def scan(buf, ref, max_groups=None, progress=None):
     """Find every frame and audio block in the damaged file."""
     start, rtmd_size = find_start(buf)
     gop, at, limit = ref.gop, start, len(buf)
-    groups, frames, audio = [], [], {t: [] for t in ref.audio}
+    groups, frames, used, audio = [], [], [], {t: [] for t in ref.audio}
     lost_audio, partial, slices_per_frame, reason = set(), 0, None, "end of file"
     pcm = all(t.fixed_size for t in ref.audio)
     pcm_bytes = sum(t.fixed_size * t.per_chunk[0] for t in ref.audio) if pcm else None
@@ -334,7 +415,7 @@ def scan(buf, ref, max_groups=None, progress=None):
         if video > limit or not all(RTMD.match(buf, at + i * rtmd_size) for i in range(gop)):
             reason = "incomplete or missing metadata block"
             break
-        starts, ends = walk_video(buf, video, gop, ref.hevc)
+        starts, ends, settings = walk_video(buf, video, gop, ref.hevc)
         if slices_per_frame is None and len(starts) > 1:
             slices_per_frame = _slices(buf, starts[0], starts[1], ref.hevc)
 
@@ -358,12 +439,14 @@ def scan(buf, ref, max_groups=None, progress=None):
                 bounds = starts + ([stop] if stop else [])
                 groups.append((at, video))
                 frames.append([b - a for a, b in zip(bounds, bounds[1:])][:partial])
+                used += settings[:partial]
                 at = bounds[partial]
             break
 
         bounds = starts + [stop]
         groups.append((at, video))
         frames.append([b - a for a, b in zip(bounds, bounds[1:])])
+        used += settings
         cursor = stop
         for t in ref.audio:
             if t.fixed_size:
@@ -390,7 +473,7 @@ def scan(buf, ref, max_groups=None, progress=None):
     if not groups:
         raise RescueError("no complete video frames found; is the reference from the same "
                           "camera and recording mode?")
-    return Scan(start, at, rtmd_size, frames, groups, partial, audio, reason, lost_audio)
+    return Scan(start, at, rtmd_size, frames, groups, partial, audio, reason, lost_audio, used)
 
 
 def _slices(buf, at, end, hevc):
@@ -594,6 +677,13 @@ def cmd_repair(args):
         if found.rtmd_size != ref.rtmd.fixed_size:
             print(f"  note: metadata packets are {found.rtmd_size:,} bytes here and "
                   f"{ref.rtmd.fixed_size:,} in the reference; check the picture before trusting it")
+        problem = describe_missing(found.settings, ref.settings, ref.video.delta / ref.video.timescale)
+        if problem:
+            advice = "Try another healthy clip from the same camera, ideally from the same session"
+            if not (args.dry_run or args.allow_missing_settings):
+                raise RescueError(f"{problem}.\n{advice}, or use --allow-missing-settings to rescue "
+                                  "the rest anyway.")
+            print(f"  WARNING: {problem}. {advice}.", file=sys.stderr)
         if args.dry_run:
             print("Dry run: nothing written.")
             return 0
@@ -643,18 +733,23 @@ def cmd_verify(args):
             show_progress(pos + n, end - body)
         end_progress()
         print("Checking every video frame against the index...")
-        i, v = 0, out.video
+        i, v, used = 0, out.video, []
         for offset, n in zip(v.offsets, v.per_chunk):
             for size in v.sizes[i:i + n]:
                 at, stop = offset, offset + size
                 if nal_kind(out.hevc, b[at + 4], b[at + 5]) != "start":
                     raise RescueError(f"frame {i + 1} does not start where the index says")
                 while at < stop:
+                    if len(used) == i and nal_kind(out.hevc, b[at + 4], b[at + 5]) == "picture":
+                        used.append(used_setting(b, at, out.hevc))
                     at += 4 + int.from_bytes(b[at:at + 4], "big")
                 if at != stop:
                     raise RescueError(f"frame {i + 1} has the wrong size")
                 offset = stop
                 i += 1
+        problem = describe_missing(used, out.settings, v.delta / v.timescale)
+        if problem:
+            raise RescueError(problem)
         print(f"OK: {end - body:,} media bytes identical, {i:,} frames indexed correctly.")
         print("This does not prove that the picture decodes; see the README for the ffmpeg check.")
     return 0
@@ -673,6 +768,8 @@ def main(argv=None):
     s.add_argument("-o", "--output", help="default: <file>_rescued.MP4")
     s.add_argument("--seconds", type=float, help="only rescue the first N seconds, as a test")
     s.add_argument("--dry-run", action="store_true", help="scan and report without writing")
+    s.add_argument("--allow-missing-settings", action="store_true",
+                   help="write the file even if the reference cannot decode every frame")
     s.add_argument("--force", action="store_true", help="replace an existing output")
     s.set_defaults(run=cmd_repair)
     s = sub.add_parser("verify", help="compare a rescued MP4 with the damaged original")

@@ -55,6 +55,19 @@ data. Without them the video cannot be decoded, so a healthy clip is required. F
 
 Frame sizes and positions, and the size of the rtmd packets, always come from the damaged file.
 
+### Not every healthy clip will do
+
+Each video slice names the picture parameter set (PPS) it needs. In the 4K files we examined the camera used
+up to four, numbered 0 to 3, with different contents. It can switch between them in the
+middle of a recording. Some healthy clips listed all four in `hvcC`; others listed only 2 and 3.
+
+In one 38-minute recording, 1,199 frames, nearly all of them in one 50-second stretch, used PPS 0 or 1. With a
+reference that lacked them, the rescued file opened normally and its media bytes were identical to the
+original, but that stretch did not decode. A clip recorded just after it had all four and fixed the problem.
+
+For this reason the program reads the PPS id of every frame and compares it with the reference before
+writing. A 10-second test or a few sample frames would not have revealed the problem.
+
 ## The method
 
 1. Find the first three rtmd packets. The distance between them is the packet size.
@@ -62,9 +75,10 @@ Frame sizes and positions, and the size of the rtmd packets, always come from th
 3. Find the end of the last frame. Audio bytes can look like a NAL unit, so with LPCM the end is only
    accepted if another rtmd packet follows the audio. At the end of the file, the number of slices per
    frame is used instead.
-4. Record the positions and sizes, then repeat until a block is incomplete. Complete frames in a final,
+4. Record the positions, sizes and PPS ids, then repeat until a block is incomplete. Complete frames in a final,
    incomplete block are kept, without audio.
-5. Copy the reference's `moov`, replace its tables, durations and dates, and write
+5. Stop if the reference lacks a PPS that some frame needs.
+6. Copy the reference's `moov`, replace its tables, durations and dates, and write
    `ftyp` + `moov` + `mdat`. The media bytes are copied unchanged.
 
 The creation date comes from the rtmd clock. The time zone is the difference between the reference's

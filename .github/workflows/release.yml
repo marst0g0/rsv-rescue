@@ -1,0 +1,20 @@
+name: release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m unittest discover -s tests
+      - name: Check that the tag matches the program version
+        run: test "v$(python3 rsv_rescue.py --version)" = "$GITHUB_REF_NAME"
+      - name: Publish the release with the changelog entry
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          awk -v v="${GITHUB_REF_NAME#v}" '/^## /{on=($2==v); next} on' CHANGELOG.md > notes.md
+          gh release create "$GITHUB_REF_NAME" rsv_rescue.py --title "rsv-rescue $GITHUB_REF_NAME" --notes-file notes.md

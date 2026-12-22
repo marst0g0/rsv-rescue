@@ -15,9 +15,25 @@ GOP, SAMPLES = 24, 48048
 U32 = struct.Struct(">I").pack
 
 
-def nal(hevc, kind, size, rng):
-    head = bytes([kind << 1, 1]) if hevc else bytes([kind, 0x10])
-    return U32(size) + head + bytes(rng.randrange(1, 256) for _ in range(size - 2))
+def nal(hevc, kind, size, rng, pps=0):
+    code = "1" if pps == 0 else "010"  # Exp-Golomb
+    if hevc:
+        head, start = bytes([kind << 1, 1]), "10" if kind == 19 else "1"
+    else:
+        head, start = bytes([kind]), "11"
+    lead = bytes([int((start + code).ljust(8, "1"), 2)])
+    return (U32(size) + head + lead + bytes(rng.randrange(1, 256) for _ in range(size)))[:size + 4]
+
+
+def config(hevc, ids=(0,)):
+    """An hvcC or avcC box with one PPS for each id."""
+    sets = b""
+    for i in ids:
+        data = (b"\x44\x01" if hevc else b"\x68") + (b"\xff" if i == 0 else b"\x5f") + bytes(6)
+        sets += struct.pack(">H", len(data)) + data
+    if hevc:
+        return rr.box(b"hvcC", bytes(22), b"\x01\x22", struct.pack(">H", len(ids)), sets)
+    return rr.box(b"avcC", bytes(5), b"\xe0", bytes([len(ids)]), sets)
 
 
 def rtmd(size, second):
@@ -26,7 +42,7 @@ def rtmd(size, second):
     return data.ljust(size, b"\0")
 
 
-def media(hevc=True, blocks=3, rtmd_size=64, seed=1, quiet=False):
+def media(hevc=True, blocks=3, rtmd_size=64, seed=1, quiet=False, pps=lambda frame: 0):
     """Return a list of blocks: (rtmd bytes, [frames], audio bytes)."""
     rng, out = random.Random(seed), []
     for b in range(blocks):
@@ -34,7 +50,8 @@ def media(hevc=True, blocks=3, rtmd_size=64, seed=1, quiet=False):
         for i in range(GOP):
             key = i == 0
             kinds = (35, 39, 19 if key else 1, 19 if key else 1) if hevc else (9, 6, 5 if key else 1)
-            frames.append(b"".join(nal(hevc, k, 3 if k in (35, 9) else rng.randrange(20, 90), rng)
+            frames.append(b"".join(nal(hevc, k, 3 if k in (35, 9) else rng.randrange(20, 90), rng,
+                                       pps(b * GOP + i))
                                    for k in kinds))
         # Quiet audio such as 00 00 00 02 02 01 looks like a NAL unit.
         audio = (b"\0\0\0\2\2\1" * SAMPLES)[:SAMPLES * 4] if quiet else rng.randbytes(SAMPLES * 4)
@@ -46,7 +63,7 @@ def raw(blocks):
     return b"".join(r + b"".join(f) + a for r, f, a in blocks)
 
 
-def finalized(blocks, hevc=True, rtmd_size=64):
+def finalized(blocks, hevc=True, rtmd_size=64, ids=(0,)):
     """A minimal healthy Sony-like MP4 holding `blocks`."""
     ftyp = rr.box(b"ftyp", b"XAVC", U32(0), b"XAVC")
     at, offsets = len(ftyp) + 8, ([], [], [])
@@ -61,7 +78,7 @@ def finalized(blocks, hevc=True, rtmd_size=64):
 
     def trak(handler, codec, scale, delta, per, stsz, offs, extra=b""):
         total = per * n
-        stsd = rr.box(b"stsd", U32(0), U32(1), rr.box(codec, bytes(8)))
+        stsd = rr.box(b"stsd", U32(0), U32(1), rr.box(codec, bytes(8), config(hevc, ids) if handler == b"vide" else b""))
         stbl = rr.box(b"stbl", stsd, rr.full_table(b"stts", [(total, delta)], ">II"), extra,
                       rr.full_table(b"stsc", [(1, per, 1)], ">III"), stsz,
                       rr.full_table(b"stco", [(o,) for o in offs], ">I"))
@@ -150,6 +167,23 @@ class RescueTest(unittest.TestCase):
         result, _ = self.rescue(raw(blocks[:2]) + cut)
         self.assertEqual(result.video.count, 2 * GOP + 10)
         self.assertEqual(result.audio[0].count, 2 * SAMPLES)
+
+    def test_missing_decoder_settings_are_reported(self):
+        for hevc in (True, False):
+            blocks = media(hevc, 4, pps=lambda frame: int(30 <= frame < 60))
+            src = self.write("b.RSV", raw(blocks))
+            poor = self.write("poor.MP4", finalized(media(hevc), hevc))
+            good = self.write("good.MP4", finalized(media(hevc), hevc, ids=(0, 1)))
+            dst = os.path.join(self.dir, f"{hevc}.MP4")
+            self.assertEqual(self.run_cli("repair", src, "-r", poor, "-o", dst), 1)
+            self.assertIn("30 frames need decoder settings (PPS [1])", self.out.getvalue())
+            self.assertIn("0:00:01.25 to 0:00:02.50", self.out.getvalue())
+            self.assertFalse(os.path.exists(dst))
+            self.assertEqual(self.run_cli("repair", src, "-r", poor, "-o", dst,
+                                          "--allow-missing-settings"), 0)
+            self.assertEqual(self.run_cli("verify", src, dst), 1)
+            self.assertEqual(self.run_cli("repair", src, "-r", good, "-o", dst, "--force"), 0)
+            self.assertEqual(self.run_cli("verify", src, dst), 0, self.out.getvalue())
 
     def test_seconds_limits_output(self):
         self.assertEqual(self.rescue(raw(media(blocks=4)), True, "--seconds", "1.5")[0].video.count, 2 * GOP)

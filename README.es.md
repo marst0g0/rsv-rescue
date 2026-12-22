@@ -22,7 +22,8 @@ rsv-rescue escribe un índice nuevo usando como modelo un clip sano de la misma 
 2. **Copia el archivo dañado** a un computador y trabaja sobre la copia.
 3. **Busca un clip sano de referencia** de la misma cámara, con el mismo códec, resolución, cuadros por
    segundo, profundidad de color y ajustes de audio. Si no tienes, graba ahora unos segundos con esos
-   ajustes, **en otra tarjeta**.
+   ajustes, **en otra tarjeta**. Lo ideal es un clip de la misma sesión: mira
+   [Cómo elegir la referencia](#cómo-elegir-la-referencia).
 4. **Revisa el espacio libre.** El archivo rescatado pesa casi lo mismo que el dañado.
 
 ## Uso
@@ -54,6 +55,16 @@ ffmpeg -v error -i rescatado.MP4 -map 0:v -map '0:a?' -f null -
 
 **Mira el resultado antes de borrar cualquier cosa o formatear la tarjeta.**
 
+## Cómo elegir la referencia
+
+La cámara puede alternar entre varios grupos de ajustes de decodificación mientras graba, y un clip sano
+puede incluir solo algunos. Si a la referencia le falta uno, los cuadros que lo necesitan no se verán,
+aunque sus datos estén intactos.
+
+`repair` lo revisa antes de escribir. Si falta algo, se detiene e indica qué parte del video está afectada.
+Prueba con otros clips sanos, empezando por los grabados justo antes o después del dañado. Con `--dry-run`
+puedes comparar clips sin escribir nada. Si ninguno sirve, `--allow-missing-settings` rescata el resto.
+
 ## ¿Perdiste los últimos segundos?
 
 La cámara escribe por bloques, así que el final del archivo 4K quizá nunca llegó a la tarjeta. Si grabaste
@@ -73,7 +84,7 @@ Ese final tiene calidad de proxy y sí se recodifica. En uno de nuestros archivo
 
 | Material | Resultado |
 | --- | --- |
-| Sony A7S III, 4K 23.976p, HEVC 4:2:2 10 bits, LPCM de 2 canales | Dos grabaciones reales rescatadas (18:17 y 8:14) |
+| Sony A7S III, 4K 23.976p, HEVC 4:2:2 10 bits, LPCM de 2 canales | Tres grabaciones reales rescatadas (38:35, 18:17 y 8:14) |
 | Proxies de Sony A7S III, 1080p HEVC 10 bits, audio AAC | Dos grabaciones reales rescatadas; ver la nota sobre AAC |
 | H.264 (XAVC S) | Solo pruebas sintéticas |
 | Otras cámaras, cuadros por segundo y cantidad de canales | Sin probar |
@@ -99,6 +110,7 @@ lo usas con otra cámara, cuéntanos cómo te fue.
 | --- | --- |
 | `no Sony rtmd packets found` | El archivo es de otro tipo o su comienzo está dañado |
 | `no complete video frames found` | Usa una referencia grabada con exactamente los mismos ajustes |
+| `frames need decoder settings (PPS …)` | Usa otro clip sano; mira [Cómo elegir la referencia](#cómo-elegir-la-referencia) |
 | Imagen verde, gris o rota | La referencia no corresponde; prueba con otro clip |
 | `metadata packets are … bytes here and … in the reference` | Puede ser inofensivo. Haz la prueba de 10 segundos |
 | `not enough space` | Usa `-o` para escribir en otro disco |
