@@ -1,0 +1,10 @@
+__pycache__/
+.DS_Store
+# Never commit footage
+*.MP4
+*.mp4
+*.MOV
+*.mov
+*.RSV
+*.rsv
+*.partial
