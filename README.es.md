@@ -78,8 +78,8 @@ Ese final tiene calidad de proxy y sí se recodifica. En uno de nuestros archivo
 | H.264 (XAVC S) | Solo pruebas sintéticas |
 | Otras cámaras, cuadros por segundo y cantidad de canales | Sin probar |
 
-Se desarrolló en macOS. También debería funcionar en Windows y Linux, pero no lo hemos probado ahí. Si lo
-usas con otra cámara, cuéntanos cómo te fue.
+Solo hemos rescatado archivos reales en macOS. Las pruebas sintéticas también pasan en Windows y Linux. Si
+lo usas con otra cámara, cuéntanos cómo te fue.
 
 ## Límites
 

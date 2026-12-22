@@ -77,7 +77,7 @@ This short ending has proxy quality and is re-encoded. In one of our files it sa
 | H.264 (XAVC S) | Synthetic tests only |
 | Other cameras, frame rates and channel counts | Not tested |
 
-It was developed on macOS. It should also run on Windows and Linux, but we have not tried it there.
+Real files have only been rescued on macOS. The synthetic tests also pass on Windows and Linux.
 Reports about other cameras are welcome.
 
 ## Limits
