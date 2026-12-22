@@ -1,0 +1,40 @@
+name: Recovery report / Reporte de recuperación
+description: Tell us about a file that did or did not work. English or Spanish. / Cuéntanos si un archivo funcionó o no.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Do not attach private footage.** Sony clips can contain the camera's serial number and the recording date.
+        **No adjuntes material privado.** Los clips de Sony pueden contener el número de serie y la fecha de grabación.
+  - type: input
+    id: camera
+    attributes:
+      label: Camera model / Modelo de cámara
+      placeholder: Sony A7S III
+    validations:
+      required: true
+  - type: input
+    id: settings
+    attributes:
+      label: Recording settings / Ajustes de grabación
+      placeholder: XAVC HS 4K, 23.976p, 4:2:2 10-bit
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Output of inspect and repair / Salida de inspect y repair
+      description: Remove file paths or dates you do not want to share. / Quita las rutas o fechas que no quieras compartir.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: What happened? / ¿Qué pasó?
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Operating system and Python version / Sistema operativo y versión de Python

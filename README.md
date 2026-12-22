@@ -2,6 +2,8 @@
 
 **Rebuild playable MP4 files from Sony `.RSV` files and MP4s that were never finalized.**
 
+[![tests](https://github.com/marst0g0/rsv-rescue/actions/workflows/tests.yml/badge.svg)](https://github.com/marst0g0/rsv-rescue/actions/workflows/tests.yml)
+
 [Leer en español](README.es.md)
 
 Did the battery die, the card come out or the camera freeze while recording? You may be left with a
@@ -114,7 +116,7 @@ repair tool, or [repair-rsv](https://github.com/macmixing/repair-rsv), an app fo
 
 ## Contributing
 
-Open an issue with your camera model, recording settings and the output of `inspect`. **Do not upload
+See [CONTRIBUTING.md](CONTRIBUTING.md). To report a result, open an issue with your camera model, recording settings and the output of `inspect`. **Do not upload
 private footage.** Remember that Sony clips can contain the camera's serial number and the recording date.
 
 ## License

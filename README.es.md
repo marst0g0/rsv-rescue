@@ -2,6 +2,8 @@
 
 **Reconstruye MP4 reproducibles a partir de archivos `.RSV` de Sony y de MP4 que nunca se cerraron.**
 
+[![tests](https://github.com/marst0g0/rsv-rescue/actions/workflows/tests.yml/badge.svg)](https://github.com/marst0g0/rsv-rescue/actions/workflows/tests.yml)
+
 [Read in English](README.md)
 
 ¿Se acabó la batería, salió la tarjeta o se congeló la cámara mientras grababas? Puede que te haya quedado
@@ -115,7 +117,7 @@ reparar MP4, o [repair-rsv](https://github.com/macmixing/repair-rsv), una aplica
 
 ## Colaborar
 
-Abre un issue con el modelo de tu cámara, los ajustes de grabación y lo que muestra `inspect`. **No subas
+Consulta [CONTRIBUTING.md](CONTRIBUTING.md). Para contar un resultado, abre un issue con el modelo de tu cámara, los ajustes de grabación y lo que muestra `inspect`. **No subas
 material privado.** Los clips de Sony pueden contener el número de serie de la cámara y la fecha de grabación.
 
 ## Licencia
